@@ -22,13 +22,18 @@ import re
 import sys
 from pathlib import Path
 
+import numpy as np
 import torch
 
 from .vocab import EOS, PAD, SOS, decode_tgt, encode_src
 
 ROOT = Path(__file__).resolve().parent.parent
+# Ship-with-the-repo ONNX model; the torch checkpoints are training artifacts and
+# are not committed, so this is what a fresh clone runs.
+DEFAULT_ONNX = ROOT / "models" / "greeklish_mono.onnx"
+DEFAULT_VOCAB = ROOT / "models" / "mono_vocab.json"
+DEFAULT_MONO = ROOT / "checkpoints" / "mono_ctx.pt"
 DEFAULT_SEQ2SEQ = ROOT / "checkpoints" / "tiny.pt"
-DEFAULT_MONO = ROOT / "checkpoints" / "mono.pt"
 
 TOKEN_RE = re.compile(r"[A-Za-z\u00c0-\u024f']+|\d+|\s+|[^\sA-Za-z\d]+")
 
@@ -108,17 +113,102 @@ class MonoTranscriber:
         return out
 
 
+class OnnxMonoTranscriber:
+    """Same model, no Python training stack: ONNX Runtime plus the vocab sidecar."""
+
+    name = "mono-onnx"
+
+    def __init__(self, model_path: Path = DEFAULT_ONNX, vocab_path: Path | None = None):
+        import json
+
+        import onnxruntime as ort
+
+        from .mono import LabelVocab
+
+        vocab_path = vocab_path or Path(model_path).with_name("mono_vocab.json")
+        vocab = json.loads(Path(vocab_path).read_text(encoding="utf-8"))
+        self.labels = vocab["labels"]
+        self.unk = vocab["unk"]
+        self.stoi = vocab["src_stoi"]
+        self.label_vocab = LabelVocab(self.labels)
+        self.session = ort.InferenceSession(str(model_path), providers=["CPUExecutionProvider"])
+
+    def _ids(self, text: str) -> list[int]:
+        unk = self.unk
+        return [self.stoi.get(ch, unk) for ch in text]
+
+    def convert_context(self, examples: list[tuple[list[str], str, list[str]]]) -> list[tuple[str, float]]:
+        from .mono import decode_constrained, encode_ctx
+
+        if not examples:
+            return []
+        out: list[tuple[str, float]] = []
+        sep, lt, gt = self.stoi["|"], self.stoi["<"], self.stoi[">"]
+        for base in range(0, len(examples), 128):
+            chunk = examples[base : base + 128]
+            # encode_ctx uses the torch vocab indexes; rebuild with this model's own table
+            encoded = []
+            for left, word, right in chunk:
+                ids: list[int] = []
+                for w in left:
+                    ids.extend(self._ids(w))
+                    ids.append(sep)
+                ids.append(lt)
+                start = len(ids)
+                ids.extend(self._ids(word))
+                end = len(ids)
+                ids.append(gt)
+                for w in right:
+                    ids.append(sep)
+                    ids.extend(self._ids(w))
+                while len(ids) > 64 and start > 0:
+                    ids.pop(0)
+                    start -= 1
+                    end -= 1
+                if len(ids) > 64:
+                    ids = ids[:64]
+                    end = min(end, len(ids))
+                    start = min(start, end)
+                encoded.append((ids, start, end))
+
+            width = max(len(i) for i, _, _ in encoded)
+            batch = np.zeros((len(encoded), width), dtype=np.int64)
+            for i, (ids, _, _) in enumerate(encoded):
+                batch[i, : len(ids)] = ids
+            logits = self.session.run(None, {"src_ids": batch})[0]
+            for i, (ids, start, end) in enumerate(encoded):
+                rows = torch.log_softmax(torch.from_numpy(logits[i, start:end]).float(), dim=-1)
+                out.append(decode_constrained(rows, self.label_vocab))
+        return out
+
+    def convert_words(self, words: list[str]) -> list[tuple[str, float]]:
+        return self.convert_context([([], w, []) for w in words])
+
+
 def load_transcriber(checkpoint: str | Path | None = None, backend: str = "auto",
                      device: str | None = None):
+    """Pick a backend. With no arguments: the committed ONNX model if it exists."""
     path = Path(checkpoint) if checkpoint else None
+
     if backend == "auto":
         if path is None:
-            path = DEFAULT_MONO if DEFAULT_MONO.exists() else DEFAULT_SEQ2SEQ
-        backend = "mono" if "mono" in path.stem else "seq2seq"
+            if DEFAULT_ONNX.exists():
+                return OnnxMonoTranscriber(DEFAULT_ONNX)
+            if DEFAULT_MONO.exists():
+                return MonoTranscriber(DEFAULT_MONO, device=device)
+            raise FileNotFoundError(
+                "no model found: expected models/greeklish_mono.onnx (run export_onnx.py) "
+                "or checkpoints/mono_ctx.pt (run train_mono.py --context)"
+            )
+        backend = "seq2seq" if "tiny" in path.stem or "seq2seq" in path.stem else "mono"
+
     if path is None:
         path = DEFAULT_MONO if backend == "mono" else DEFAULT_SEQ2SEQ
-    cls = MonoTranscriber if backend == "mono" else Seq2SeqTranscriber
-    return cls(path, device=device)
+    if backend == "onnx":
+        return OnnxMonoTranscriber(path)
+    if backend == "mono":
+        return MonoTranscriber(path, device=device)
+    return Seq2SeqTranscriber(path, device=device)
 
 
 class Transcriber:
@@ -157,7 +247,7 @@ def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(description="Greeklish -> accented Greek, offline, word by word")
     ap.add_argument("text", nargs="*", help="text to convert; '-' reads stdin")
     ap.add_argument("--checkpoint", default=None)
-    ap.add_argument("--backend", choices=["auto", "mono", "seq2seq"], default="auto")
+    ap.add_argument("--backend", choices=["auto", "onnx", "mono", "seq2seq"], default="auto")
     ap.add_argument("--device", default=None)
     ap.add_argument("--threshold", type=float, default=0.55, help="below this confidence the word is left as typed")
     ap.add_argument("--show-confidence", action="store_true")

@@ -349,8 +349,8 @@
 (() => {
   "use strict";
 
-  const MODEL = "model/greeklish_mono.onnx";
-  const VOCAB = "model/mono_vocab.json";
+  const MODEL = "../models/greeklish_mono.onnx";
+  const VOCAB = "../models/mono_vocab.json";
   const TOKEN_RE = /[A-Za-z\u00C0-\u024F']+|\d+|\s+|[^\sA-Za-z\d]+/g;
   const LATIN_RE = /^[A-Za-z']/;
 
@@ -389,7 +389,7 @@
       convert();
     } catch (e) {
       fail("Model failed to load: " + e.message,
-           "Serve this folder over HTTP — e.g. python -m http.server 8000 --directory demo — and open http://localhost:8000");
+           "Serve the repo root over HTTP — python -m http.server 8000 — then open http://localhost:8000/demo/");
     }
   }
 
