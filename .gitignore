@@ -1,0 +1,20 @@
+# Large, regenerable, or third-party files stay out of git.
+
+__pycache__/
+*.pyc
+.venv/
+*.log
+
+# corpus + lexicon: downloaded by the reader, see README "Data"
+data/*.dic
+data/*.bz2
+data/*.json
+
+# training output and export variants (regenerable, tens of MB)
+checkpoints/
+exports/
+
+# vendored onnxruntime-web, fetched by demo/fetch_vendor.py
+demo/vendor/
+
+.DS_Store

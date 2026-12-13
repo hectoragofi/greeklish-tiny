@@ -1,0 +1,650 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>Greeklish bench — tiny model</title>
+<style>
+  :root{
+    --paper:#f5f0e6;
+    --ink:#191510;
+    --ink-soft:#5d5443;     /* 6.6:1 on paper */
+    --ink-faint:#6b6152;   /* 5.4:1 on paper */
+    --rule:rgba(25,21,16,.14);
+    --rule-strong:rgba(25,21,16,.28);
+    --accent:#8c2f22;
+    --accent-soft:rgba(140,47,34,.10);
+    --serif:"Palatino Linotype",Palatino,Cambria,Georgia,serif;
+    --mono:"Cascadia Mono",Consolas,"SF Mono",ui-monospace,monospace;
+    --step:.25rem;
+  }
+  *{box-sizing:border-box}
+  html{min-height:100%}
+  body{
+    margin:0;
+    background:var(--paper);
+    color:var(--ink);
+    font-family:var(--serif);
+    -webkit-font-smoothing:antialiased;
+    display:flex;
+    flex-direction:column;
+    min-height:100vh;
+  }
+
+  /* ---------- header ---------- */
+  header{
+    display:flex;
+    align-items:baseline;
+    gap:calc(var(--step)*8);
+    padding:calc(var(--step)*5) calc(var(--step)*7);
+    border-bottom:1px solid var(--rule-strong);
+    flex-wrap:wrap;
+  }
+  .brand{display:flex;align-items:baseline;gap:calc(var(--step)*3)}
+  .mark{
+    font-family:var(--serif);
+    font-size:1.35rem;
+    line-height:1;
+    letter-spacing:-.02em;
+    color:var(--accent);
+  }
+  h1{
+    font-size:1.02rem;
+    font-weight:400;
+    letter-spacing:.01em;
+    margin:0;
+  }
+  h1 em{font-style:normal;color:var(--ink-soft)}
+  .specs{
+    display:flex;
+    gap:calc(var(--step)*6);
+    margin:0 0 0 auto;
+    font-family:var(--mono);
+    font-size:.72rem;
+    color:var(--ink-soft);
+    flex-wrap:wrap;
+  }
+  .specs div{display:flex;flex-direction:column;gap:2px}
+  .specs dt{color:var(--ink-faint);font-size:.62rem;letter-spacing:.09em;text-transform:uppercase}
+  .specs dd{margin:0;color:var(--ink);font-variant-numeric:tabular-nums}
+  .specs dd.warn{color:var(--accent)}
+
+  /* ---------- work area ---------- */
+  main{
+    flex:1 1 auto;
+    display:grid;
+    grid-template-columns:1fr 1px 1fr;
+    min-height:17rem;      /* never squeeze the panes to a sliver on short screens */
+  }
+  .pane{
+    display:flex;
+    flex-direction:column;
+    min-height:0;
+    padding:calc(var(--step)*6) calc(var(--step)*7) calc(var(--step)*5);
+  }
+  .pane + .pane{border-left:1px solid var(--rule)}
+  .pane-head{
+    display:flex;
+    align-items:center;
+    justify-content:space-between;
+    gap:calc(var(--step)*4);
+    min-height:1.6rem;          /* both heads equal, so both text rules align */
+    margin-bottom:calc(var(--step)*4);
+  }
+  .label{
+    font-family:var(--mono);
+    font-size:.66rem;
+    letter-spacing:.14em;
+    text-transform:uppercase;
+    color:var(--ink-faint);
+  }
+  .hint{font-size:.76rem;color:var(--ink-faint);font-family:var(--mono)}
+
+  textarea{
+    flex:1;
+    width:100%;
+    min-height:9rem;
+    max-height:52vh;
+    resize:none;
+    border:0;
+    border-top:1px solid var(--rule);
+    padding:calc(var(--step)*4) 0 0;
+    background:transparent;
+    color:var(--ink);
+    font-family:var(--serif);
+    font-size:clamp(1.12rem,1.42vw,1.34rem);
+    line-height:1.66;
+    outline:none;
+    caret-color:var(--accent);
+  }
+  textarea::placeholder{color:var(--ink-faint);font-style:italic}
+  textarea:focus-visible{box-shadow:inset 0 1px 0 var(--accent)}
+
+  /* ---------- greek output ---------- */
+  .out{
+    flex:1;
+    max-height:56vh;
+    border-top:1px solid var(--rule);
+    padding:calc(var(--step)*4) 0 0;
+    font-size:clamp(1.12rem,1.42vw,1.34rem);
+    line-height:1.66;
+    overflow-y:auto;
+    min-height:0;
+    word-break:break-word;
+  }
+  .out .word{
+    border-radius:3px;
+    padding:1px 1px;
+    transition:background-color 420ms cubic-bezier(.16,1,.3,1);
+  }
+  .out .word.fresh{animation:ink 300ms cubic-bezier(.16,1,.3,1) both}
+  .out .word.low{box-shadow:inset 0 -1px 0 var(--accent);cursor:help}
+  .out .word.low::after{content:"";}
+  @keyframes ink{
+    from{background-color:var(--accent-soft);transform:translateY(1px)}
+    to{background-color:transparent;transform:translateY(0)}
+  }
+  .out .kept{color:var(--ink-faint);font-family:var(--mono);font-size:.8em;letter-spacing:.01em}
+  .empty{color:var(--ink-faint);font-style:italic;font-size:1rem}
+
+  /* ---------- controls ---------- */
+  .controls{
+    display:flex;
+    align-items:center;
+    gap:calc(var(--step)*4);
+    flex-wrap:wrap;
+    padding-top:calc(var(--step)*4);
+    margin-top:calc(var(--step)*3);
+    border-top:1px solid var(--rule);
+    font-family:var(--mono);
+    font-size:.72rem;
+    color:var(--ink-soft);
+  }
+  .controls label{display:flex;align-items:center;gap:calc(var(--step)*2);font-size:.68rem}
+  input[type=range]{
+    -webkit-appearance:none;appearance:none;
+    width:6.5rem;height:1px;background:var(--rule-strong);outline:none;margin:0;
+  }
+  input[type=range]::-webkit-slider-thumb{
+    -webkit-appearance:none;appearance:none;
+    width:9px;height:9px;border-radius:50%;
+    background:var(--ink);border:0;cursor:grab;
+  }
+  input[type=range]:focus-visible{box-shadow:0 0 0 3px var(--accent-soft)}
+  .presets{display:flex;gap:calc(var(--step)*2);flex-wrap:wrap;margin-left:auto}
+  button{
+    font-family:var(--mono);
+    font-size:.62rem;
+    color:var(--ink-soft);
+    background:transparent;
+    border:1px solid var(--rule);
+    border-radius:2px;
+    padding:.18rem .42rem;
+    cursor:pointer;
+    transition:color 120ms,border-color 120ms,background-color 120ms;
+  }
+  button:hover{color:var(--ink);border-color:var(--rule-strong)}
+  button:active{background:var(--accent-soft)}
+  button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+  button[aria-pressed=true]{color:var(--accent);border-color:var(--accent)}
+
+  /* ---------- readout ---------- */
+  .readout{
+    border-top:1px solid var(--rule-strong);
+    padding:calc(var(--step)*4) calc(var(--step)*7) calc(var(--step)*6);
+    background:linear-gradient(var(--paper),var(--paper));
+  }
+  .readout-head{
+    display:flex;
+    align-items:baseline;
+    justify-content:space-between;
+    gap:calc(var(--step)*4);
+    margin-bottom:calc(var(--step)*2);
+  }
+  .readout-head .hint{font-variant-numeric:tabular-nums}
+  table{width:100%;border-collapse:collapse;font-size:.82rem}
+  caption{text-align:left;color:var(--ink-faint);font-size:.78rem;
+          padding-bottom:calc(var(--step)*2)}
+  th{
+    text-align:left;font-family:var(--mono);font-weight:400;font-size:.6rem;
+    letter-spacing:.1em;text-transform:uppercase;color:var(--ink-faint);
+    padding:0 calc(var(--step)*3) calc(var(--step)*1.5) 0;
+    border-bottom:1px solid var(--rule);
+  }
+  td{
+    padding:calc(var(--step)*1.5) calc(var(--step)*3) calc(var(--step)*1.5) 0;
+    border-bottom:1px solid var(--rule);
+    vertical-align:baseline;
+  }
+  th:last-child,td:last-child{padding-right:0;text-align:right}
+  td.typed{font-family:var(--mono);font-size:.78rem;color:var(--ink-soft)}
+  td.greek{font-size:1rem}
+  td.num{font-family:var(--mono);font-variant-numeric:tabular-nums;font-size:.74rem;color:var(--ink-soft)}
+  .conf{display:flex;align-items:center;gap:calc(var(--step)*3)}
+  .bar{position:relative;flex:1;height:2px;background:var(--rule);min-width:3rem}
+  .bar span{position:absolute;inset:0 0 0 0;background:var(--ink-soft);transform-origin:left;
+            transform:scaleX(var(--fill,1));
+            transition:transform 260ms cubic-bezier(.16,1,.3,1),background-color 200ms}
+  .bar::after{content:"";position:absolute;top:-3px;bottom:-3px;left:var(--thr,55%);
+              width:1px;background:var(--rule-strong)}
+  tr.low .bar span{background:var(--accent)}
+  tr.low td.greek{color:var(--ink-faint);font-family:var(--mono);font-size:.78rem}
+  tr.low .tag{color:var(--accent);font-family:var(--mono);font-size:.62rem;letter-spacing:.08em;
+              text-transform:uppercase}
+  .flash{animation:row 500ms cubic-bezier(.16,1,.3,1) both}
+  @keyframes row{from{background-color:var(--accent-soft)}to{background-color:transparent}}
+
+  /* ---------- states ---------- */
+  .banner{
+    margin:calc(var(--step)*4) calc(var(--step)*7) 0;
+    padding:calc(var(--step)*3) calc(var(--step)*4);
+    border:1px solid var(--accent);
+    color:var(--accent);
+    font-family:var(--mono);
+    font-size:.75rem;
+    line-height:1.5;
+  }
+  .banner code{color:var(--ink);background:var(--accent-soft);padding:0 .25em}
+  .status{font-family:var(--mono);font-size:.68rem;color:var(--ink-faint)}
+
+  @media (max-width:820px){
+    main{grid-template-columns:1fr}
+    .pane + .pane{border-left:0;border-top:1px solid var(--rule-strong)}
+    header{
+      flex-direction:column;
+      align-items:flex-start;
+      gap:calc(var(--step)*4);
+      padding-inline:calc(var(--step)*5);
+    }
+    h1 em{display:none}                    /* the long clause would push the page wide */
+    .specs{margin-left:0;width:100%;gap:calc(var(--step)*5)}
+    .readout{padding-inline:calc(var(--step)*5)}
+    .pane{padding-inline:calc(var(--step)*5)}
+    .pane-head .hint{display:none}
+    th:nth-child(1),td.typed{display:none}
+    .out{max-height:none}
+    textarea{max-height:none;min-height:7rem}
+  }
+  @media (prefers-reduced-motion:reduce){
+    :root{--motion:0}
+    .out .word.fresh,.flash{animation:none}
+    .bar span{transition:none}
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="brand">
+    <span class="mark" aria-hidden="true">γλ</span>
+    <h1>Greeklish bench <em>— one tiny model, one pass per word</em></h1>
+  </div>
+  <dl class="specs">
+    <div><dt>model</dt><dd id="s-model">loading…</dd></div>
+    <div><dt>params</dt><dd id="s-params">—</dd></div>
+    <div><dt>graph</dt><dd id="s-size">—</dd></div>
+    <div><dt>per word</dt><dd id="s-latency">—</dd></div>
+    <div><dt>kept as typed</dt><dd id="s-kept">—</dd></div>
+  </dl>
+</header>
+
+<div id="banner" class="banner" hidden></div>
+
+<main>
+  <section class="pane">
+    <div class="pane-head">
+      <span class="label" id="lbl-in">greeklish in</span>
+      <span class="hint">each word converts with the two words either side</span>
+    </div>
+    <textarea id="input" spellcheck="false" autocomplete="off" autocapitalize="off"
+      aria-labelledby="lbl-in"
+      placeholder="kalimera, ti kaneis; thelo na matho an tha eimaste ekei stis 8.">kalimera, ti kaneis; efxaristo poly gia ti voitheia. tha eimaste ekei stis 8.</textarea>
+    <div class="controls">
+      <label for="threshold">keep as typed below
+        <input type="range" id="threshold" min="0" max="0.95" step="0.05" value="0.55"
+               aria-describedby="thr-val">
+        <span id="thr-val">0.55</span>
+      </label>
+      <button id="bench" type="button">time 200 words</button>
+      <div class="presets" role="group" aria-label="sample sentences">
+        <button type="button" data-say="kalimera ti kaneis">greeting</button>
+        <button type="button" data-say="efxaristo poly, ta leme aurio">thanks</button>
+        <button type="button" data-say="thelo na kleiso ena trapezaki gia dyo atoma">booking</button>
+        <button type="button" data-say="pame gia kafe sto syntagma meta ti douleia">coffee</button>
+      </div>
+    </div>
+  </section>
+
+  <div aria-hidden="true"></div>
+
+  <section class="pane">
+    <div class="pane-head">
+      <span class="label" id="lbl-out">greek out</span>
+      <span class="hint"><span id="out-stats"></span>
+        <button id="copy" type="button">copy</button></span>
+    </div>
+    <div class="out" id="output" aria-labelledby="lbl-out" aria-live="polite">
+      <p class="empty">The right pane fills as you write on the left.</p>
+    </div>
+  </section>
+</main>
+
+<section class="readout">
+  <div class="readout-head">
+    <span class="label">per-word evidence</span>
+    <span class="hint" id="readout-note"></span>
+  </div>
+  <table>
+    <caption>The confidence column is the mean per-character probability of the chosen letters; the tick marks the keep-as-typed threshold.</caption>
+    <thead>
+      <tr><th scope="col">typed</th><th scope="col">greek</th><th scope="col">confidence</th><th scope="col">ms</th></tr>
+    </thead>
+    <tbody id="rows"></tbody>
+  </table>
+</section>
+
+<script src="vendor/ort/ort.wasm.min.js"></script>
+<script>
+(() => {
+  "use strict";
+
+  const MODEL = "model/greeklish_mono.onnx";
+  const VOCAB = "model/mono_vocab.json";
+  const TOKEN_RE = /[A-Za-z\u00C0-\u024F']+|\d+|\s+|[^\sA-Za-z\d]+/g;
+  const LATIN_RE = /^[A-Za-z']/;
+
+  const el = (id) => document.getElementById(id);
+  const $input = el("input"), $out = el("output"), $rows = el("rows");
+  const $thr = el("threshold"), $thrVal = el("thr-val");
+  const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  const state = { session: null, stoi: null, labels: null, unk: 0, threshold: 0.55, busy: false };
+
+  /* ---------- boot ---------- */
+  async function boot() {
+    if (!window.ort) return fail("ONNX Runtime Web did not load.", "The vendor/ort folder is missing. Re-download the demo folder.");
+    try {
+      if (state.session) return;
+      ort.env.wasm.numThreads = 1;      // no cross-origin isolation needed
+      ort.env.wasm.wasmPaths = new URL("vendor/ort/", document.baseURI).href;  // absolute: the loader import()s the .mjs
+      const [vocab, session] = await Promise.all([
+        fetch(VOCAB).then(r => { if (!r.ok) throw new Error(VOCAB + " → HTTP " + r.status); return r.json(); }),
+        ort.InferenceSession.create(MODEL, { executionProviders: ["wasm"], graphOptimizationLevel: "all" })
+      ]);
+      state.stoi = vocab.src_stoi;
+      state.labels = vocab.labels;
+      state.unk = vocab.unk;
+      const ACCENTS = "άέήίόύώΆΈΉΊΌΎΏ";
+      state.accented = Uint8Array.from(vocab.labels, (lab) => {
+        let c = 0;
+        for (const ch of lab) if (ACCENTS.includes(ch)) c++;
+        return Math.min(c, 2);
+      });
+      state.session = session;
+      el("s-model").textContent = vocab.spec?.name ?? "greeklish-mono";
+      el("s-params").textContent = vocab.spec ? (vocab.spec.params / 1e6).toFixed(2) + "M" : "—";
+      el("s-size").textContent = vocab.spec ? vocab.spec.size_mb.toFixed(1) + " MB" : "—";
+      el("status")?.remove();
+      convert();
+    } catch (e) {
+      fail("Model failed to load: " + e.message,
+           "Serve this folder over HTTP — e.g. python -m http.server 8000 --directory demo — and open http://localhost:8000");
+    }
+  }
+
+  function fail(message, recovery) {
+    const b = el("banner");
+    b.hidden = false;
+    b.innerHTML = message + "<br>" + recovery.replace(/`([^`]+)`/g, "<code>$1</code>");
+    el("s-model").textContent = "not loaded";
+  }
+
+  /* ---------- inference ---------- */
+  const MAX_SRC = 64, SEP = "|", LT = "<", GT = ">", ACCENT_BONUS = 1.0;
+
+  function charIds(text) {
+    const ids = [];
+    for (const ch of text) {
+      const id = state.stoi[ch];
+      ids.push(id === undefined ? state.unk : id);
+    }
+    return ids;
+  }
+
+  // «για | <την> | βοήθεια»: everything outside the angle brackets is context and
+  // is never converted, it only informs the word inside them.
+  function encodeCtx(left, word, right) {
+    let ids = [];
+    for (const w of left) { ids.push(...charIds(w)); ids.push(state.stoi[SEP]); }
+    ids.push(state.stoi[LT]);
+    const start = ids.length;
+    ids.push(...charIds(word));
+    const end = ids.length;
+    ids.push(state.stoi[GT]);
+    for (const w of right) { ids.push(state.stoi[SEP]); ids.push(...charIds(w)); }
+
+    let a = start, b = end;
+    while (ids.length > MAX_SRC && a > 0) { ids.shift(); a--; b--; }
+    if (ids.length > MAX_SRC) { ids = ids.slice(0, MAX_SRC); b = Math.min(b, ids.length); a = Math.min(a, b); }
+    return { ids, start: a, end: b };
+  }
+
+  async function runWord(word, left, right) {
+    const { ids, start, end } = encodeCtx(left, word, right);
+    const tensor = new ort.Tensor("int64", BigInt64Array.from(ids.map(BigInt)), [1, ids.length]);
+    const t0 = performance.now();
+    const out = await state.session.run({ src_ids: tensor });
+    const ms = performance.now() - t0;
+
+    const logits = out.label_logits.data;
+    const n = state.labels.length;
+    const L = end - start;
+
+    // Viterbi over the labels of the word only: at most one tonos per word, and ς
+    // only word-finally. state 0 = accent unused, state 1 = accent already used.
+    let dp0 = 0, dp1 = -Infinity;
+    const backLab = [new Int32Array(L), new Int32Array(L)];
+    const backPrev = [new Int32Array(L), new Int32Array(L)];
+    const logZ = new Float64Array(L);
+
+    for (let k = 0; k < L; k++) {
+      const off = (start + k) * n;
+      let maxV = -Infinity;
+      for (let l = 0; l < n; l++) if (logits[off + l] > maxV) maxV = logits[off + l];
+      let sum = 0;
+      for (let l = 0; l < n; l++) sum += Math.exp(logits[off + l] - maxV);
+      logZ[k] = maxV + Math.log(sum);
+
+      let bestNo = -Infinity, labNo = 0, bestOne = -Infinity, labOne = 0;
+      for (let l = 0; l < n; l++) {
+        const lp = logits[off + l] - logZ[k];
+        if (state.accented[l] === 0) { if (lp > bestNo) { bestNo = lp; labNo = l; } }
+        else if (state.accented[l] === 1) { if (lp > bestOne) { bestOne = lp; labOne = l; } }
+      }
+
+      const move = dp0 + bestOne, keep = dp1 + bestNo, take = move > keep;
+      backLab[1][k] = take ? labOne : labNo;
+      backPrev[1][k] = take ? 0 : 1;
+      backLab[0][k] = labNo;
+      backPrev[0][k] = 0;
+      dp1 = take ? move : keep;
+      dp0 = dp0 + bestNo;
+    }
+
+    let stateNow = (dp1 + ACCENT_BONUS > dp0) ? 1 : 0;
+    const chosen = new Array(L);
+    let conf = 0;
+    for (let k = L - 1; k >= 0; k--) {
+      const lab = backLab[stateNow][k];
+      chosen[k] = lab;
+      conf += Math.exp(logits[(start + k) * n + lab] - logZ[k]);
+      stateNow = backPrev[stateNow][k];
+    }
+
+    let text = "";
+    for (let k = 0; k < L; k++) {
+      const label = state.labels[chosen[k]] ?? "";
+      text += (k === 0 && word[0] !== word[0].toLowerCase() && label && label !== label.toUpperCase())
+        ? label[0].toUpperCase() + label.slice(1)
+        : label;
+    }
+    if (text.endsWith("σ")) text = text.slice(0, -1) + "ς";
+    return { text, conf: conf / Math.max(1, L), ms };
+  }
+
+  /* ---------- render ---------- */
+  let lastState = new Map();
+
+  async function convert() {
+    if (!state.session || state.busy) return;
+    state.busy = true;
+    try {
+      const text = $input.value;
+      const tokens = text.match(TOKEN_RE) || [];
+      const jobs = [];
+      tokens.forEach((tok, i) => { if (LATIN_RE.test(tok)) jobs.push({ tok, i }); });
+
+      const results = [];
+      const words = jobs.map(j => j.tok);
+      for (let k = 0; k < jobs.length; k++) {
+        const left = words.slice(Math.max(0, k - 2), k);
+        const right = words.slice(k + 1, k + 3);
+        results.push({ ...jobs[k], ...(await runWord(words[k], left, right)) });
+      }
+      if ($input.value !== text) { state.busy = false; return convert(); }  // typing raced us
+
+      paint(tokens, results);
+    } finally {
+      state.busy = false;
+    }
+  }
+
+  function paint(tokens, results) {
+    const frag = document.createDocumentFragment();
+    const byIndex = new Map(results.map(r => [r.i, r]));
+    let converted = 0, kept = 0, totalMs = 0;
+
+    const fresh = new Map();
+    tokens.forEach((tok, i) => {
+      const r = byIndex.get(i);
+      if (!r) { frag.appendChild(document.createTextNode(tok)); return; }
+      totalMs += r.ms;
+      const use = r.conf >= state.threshold && r.text;
+      if (use) {
+        converted++;
+        const span = document.createElement("span");
+        span.className = "word";
+        span.textContent = r.text;
+        span.title = `${tok} → ${r.text} · confidence ${r.conf.toFixed(3)} · ${r.ms.toFixed(2)} ms`;
+        span.tabIndex = 0;
+        if (!reduced && lastState.get(i) !== r.text) span.classList.add("fresh");
+        frag.appendChild(span);
+        fresh.set(i, r.text);
+      } else {
+        kept++;
+        const span = document.createElement("span");
+        span.className = "kept word low";
+        span.textContent = tok;
+        span.title = `left as typed · confidence ${r.conf.toFixed(3)}`;
+        span.tabIndex = 0;
+        frag.appendChild(span);
+      }
+    });
+    lastState = fresh;
+
+    $out.replaceChildren(frag);
+    el("out-stats").textContent = `${converted} converted · ${kept} kept · ${totalMs.toFixed(0)} ms total`;
+    el("s-kept").textContent = kept ? `${kept}` : "0";
+    el("s-kept").classList.toggle("warn", kept > 0);
+    if (converted) el("s-latency").textContent = (totalMs / converted).toFixed(2) + " ms";
+    el("readout-note").textContent = `${results.length} words · ${converted} converted`;
+    renderRows(results);
+  }
+
+  function renderRows(results) {
+    const frag = document.createDocumentFragment();
+    for (const r of results) {
+      const tr = document.createElement("tr");
+      const use = r.conf >= state.threshold && r.text;
+      if (!use) tr.className = "low";
+      if (!reduced && lastState.has(results.indexOf(r))) tr.classList.add("flash");
+      tr.innerHTML =
+        `<td class="typed">${escapeHtml(r.tok)}</td>` +
+        `<td class="greek">${use ? escapeHtml(r.text) : "<span class=\"tag\">left as typed</span>"}</td>` +
+        `<td><div class="conf"><div class="bar"><span style="--fill:${r.conf.toFixed(3)}"></span></div>` +
+        `<span class="num">${r.conf.toFixed(3)}</span></div></td>` +
+        `<td class="num">${r.ms.toFixed(2)}</td>`;
+      frag.appendChild(tr);
+    }
+    $rows.replaceChildren(frag);
+  }
+
+  function escapeHtml(s) {
+    return s.replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  }
+
+  /* ---------- bench ---------- */
+  async function measure() {
+    const words = ($input.value.match(TOKEN_RE) || []).filter(t => LATIN_RE.test(t));
+    const probe = words.length ? words : ["kalimera", "efxaristo", "parakalo", "anthropos", "theloume"];
+    const btn = el("bench");
+    btn.disabled = true;
+    btn.textContent = "measuring…";
+    const times = [];
+    for (let round = 0; round < Math.ceil(200 / probe.length); round++) {
+      for (let k = 0; k < probe.length; k++) {
+        const left = probe.slice(Math.max(0, k - 2), k);
+        await runWord(probe[k], left, []);                     // warm
+        times.push((await runWord(probe[k], left, probe.slice(k + 1, k + 3))).ms);
+      }
+    }
+    times.sort((a, b) => a - b);
+    const median = times[Math.floor(times.length / 2)];
+    const p95 = times[Math.floor(times.length * 0.95)];
+    el("s-latency").textContent = median.toFixed(2) + " ms";
+    el("readout-note").textContent =
+      `bench: ${times.length} words · median ${median.toFixed(2)} ms · p95 ${p95.toFixed(2)} ms`;
+    btn.disabled = false;
+    btn.textContent = "time 200 words";
+  }
+
+  /* ---------- wiring ---------- */
+  let timer = 0;
+  $input.addEventListener("input", () => {
+    clearTimeout(timer);
+    timer = setTimeout(convert, 90);
+  });
+  $thr.addEventListener("input", () => {
+    state.threshold = parseFloat($thr.value);
+    $thrVal.textContent = state.threshold.toFixed(2);
+    document.documentElement.style.setProperty("--thr", (state.threshold * 100).toFixed(0) + "%");
+    convert();
+  });
+  el("bench").addEventListener("click", measure);
+  el("copy").addEventListener("click", async () => {
+    const text = [...$out.querySelectorAll(".word, .kept")].map(n => n.textContent).join(" ")
+      || $out.textContent;
+    try {
+      await navigator.clipboard.writeText(text.trim());
+      el("copy").textContent = "copied";
+    } catch { el("copy").textContent = "copy failed"; }
+    setTimeout(() => { el("copy").textContent = "copy"; }, 1200);
+  });
+  document.querySelectorAll("[data-say]").forEach(b =>
+    b.addEventListener("click", () => {
+      $input.value = b.dataset.say;
+      clearTimeout(timer);
+      convert();
+      $input.focus();
+    })
+  );
+  $input.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); convert(); }
+  });
+
+  window.addEventListener("load", boot);
+})();
+</script>
+</body>
+</html>
